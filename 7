@@ -1,0 +1,644 @@
+function doGet(e) {
+  e = e || {};
+  var api = (e.parameter && e.parameter.api) || "";
+  if (api === "questions") return apiQuestions_(e);
+  return renderApp_();
+}
+
+function renderApp_() {
+  var html = `<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <base target="_top" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>English Shadowing (Gemini + Web Speech)</title>
+  <style>
+    :root{
+      --bg:#0b1020;
+      --text:#e7ecff;
+      --muted:#aab3d6;
+      --line:rgba(255,255,255,.10);
+      --primary:#6ea8ff;
+      --ok:#38d18a;
+      --bad:#ff5f73;
+      --miss:#ffb84d;
+      --extra:#c084fc;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Noto Sans", Helvetica, Arial;
+      background: radial-gradient(1200px 800px at 15% 10%, #1a2a66 0%, rgba(26,42,102,0) 55%),
+                  radial-gradient(900px 700px at 90% 30%, #3c1b67 0%, rgba(60,27,103,0) 55%),
+                  var(--bg);
+      color:var(--text);
+    }
+    .app{max-width:980px; margin:0 auto; padding:28px 18px 44px}
+    .header{display:flex; align-items:flex-end; justify-content:space-between; gap:12px; margin-bottom:18px}
+    h1{margin:0; font-size:28px; letter-spacing:.2px}
+    .sub{margin:8px 0 0; color:var(--muted); line-height:1.4}
+    .panel{
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
+      border:1px solid var(--line);
+      border-radius:16px;
+      padding:16px;
+      backdrop-filter: blur(8px);
+      margin:14px 0;
+    }
+    .row{display:flex; gap:12px; align-items:center; margin:10px 0}
+    .row.small{flex-wrap:wrap}
+    .row.between{justify-content:space-between; align-items:center}
+    .row-inline{display:flex; align-items:center; gap:10px}
+    .label{width:120px; color:var(--muted); font-size:13px}
+    .hint{color:var(--muted); font-size:13px}
+    .select{
+      width:100%;
+      max-width:360px;
+      background:rgba(0,0,0,.18);
+      border:1px solid var(--line);
+      border-radius:12px;
+      padding:10px 12px;
+      color:var(--text);
+      outline:none;
+    }
+    .select:focus{border-color:rgba(110,168,255,.55); box-shadow:0 0 0 3px rgba(110,168,255,.15)}
+    .actions{gap:10px}
+    .btn{
+      border:1px solid var(--line);
+      background:rgba(255,255,255,.06);
+      color:var(--text);
+      padding:10px 12px;
+      border-radius:12px;
+      cursor:pointer;
+      font-weight:600;
+    }
+    .btn:hover{background:rgba(255,255,255,.10)}
+    .btn:disabled{opacity:.55; cursor:not-allowed}
+    .btn.primary{
+      border-color:rgba(110,168,255,.55);
+      background:linear-gradient(180deg, rgba(110,168,255,.28), rgba(63,127,255,.22));
+    }
+    .btn.primary:hover{background:linear-gradient(180deg, rgba(110,168,255,.36), rgba(63,127,255,.28))}
+    .pill{
+      font-size:12px;
+      border:1px solid var(--line);
+      border-radius:999px;
+      padding:6px 10px;
+      color:var(--muted);
+      background:rgba(0,0,0,.12);
+    }
+    .pill.ok{border-color:rgba(56,209,138,.45); color:rgba(56,209,138,.95)}
+    .pill.bad{border-color:rgba(255,95,115,.45); color:rgba(255,95,115,.95)}
+    .toggle{display:flex; align-items:center; gap:10px; color:var(--muted); font-size:13px}
+    .toggle input{transform: translateY(1px)}
+    .h2{margin:0; font-size:18px}
+    .empty{color:var(--muted); padding:14px 4px}
+    .questions{display:flex; flex-direction:column; gap:12px}
+    .card{
+      border:1px solid var(--line);
+      background:rgba(0,0,0,.14);
+      border-radius:16px;
+      padding:14px;
+    }
+    .card.active{border-color:rgba(110,168,255,.55); box-shadow:0 0 0 3px rgba(110,168,255,.12)}
+    .cardHead{display:flex; justify-content:space-between; align-items:flex-start; gap:12px}
+    .cardTitle{flex:1}
+    .level{font-size:12px; color:var(--muted); margin-bottom:6px}
+    .sentence{font-size:18px; line-height:1.35}
+    .cardActions{display:flex; gap:10px; align-items:center}
+    .meta{margin-top:10px; color:rgba(231,236,255,.70); font-size:12px}
+    .result{margin-top:12px; padding-top:12px; border-top:1px solid var(--line)}
+    .tip{color:var(--muted); font-size:13px}
+    .transcript{font-size:13px; color:rgba(231,236,255,.86); margin-bottom:10px}
+    .transcript .k{
+      display:inline-block;
+      font-size:11px;
+      padding:3px 8px;
+      border-radius:999px;
+      border:1px solid var(--line);
+      background:rgba(0,0,0,.10);
+      color:var(--muted);
+      margin-right:8px;
+    }
+    .words{display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 10px}
+    .w{
+      padding:6px 10px;
+      border-radius:999px;
+      border:1px solid var(--line);
+      background:rgba(255,255,255,.05);
+      font-size:14px;
+    }
+    .w.ok{border-color:rgba(56,209,138,.5); background:rgba(56,209,138,.12)}
+    .w.bad{border-color:rgba(255,95,115,.55); background:rgba(255,95,115,.12)}
+    .w.miss{border-color:rgba(255,184,77,.55); background:rgba(255,184,77,.10)}
+    .w.extra{border-color:rgba(192,132,252,.55); background:rgba(192,132,252,.10)}
+    .summary{font-size:13px; color:var(--muted)}
+    .footer{margin-top:14px}
+    .footnote{color:var(--muted); font-size:12px; line-height:1.4}
+    @media (max-width:720px){
+      .label{width:92px}
+      .cardHead{flex-direction:column; align-items:stretch}
+      .cardActions{justify-content:flex-start}
+      .select{max-width:none}
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div>
+        <h1>英語跟讀練習</h1>
+        <p class="sub">由 Gemini 即時出題（同一主題、由淺入深 5 句），用瀏覽器內建 TTS/ASR 練習並逐字標示正確度。</p>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="row">
+        <label class="label" for="topicSelect">主題</label>
+        <select id="topicSelect" class="select"></select>
+      </div>
+
+      <div class="row">
+        <label class="label">句子層級</label>
+        <div class="hint">共 5 句：1 最簡單 → 5 最困難</div>
+      </div>
+
+      <div class="row actions">
+        <button id="btnGenerate" class="btn primary">產生題目（5 句）</button>
+        <button id="btnStopAll" class="btn">停止播放 / 辨識</button>
+      </div>
+
+      <div class="row small">
+        <div class="pill" id="capTts">TTS：檢查中…</div>
+        <div class="pill" id="capAsr">ASR：檢查中…</div>
+        <div class="pill" id="capLang">語言：en-US</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="row between">
+        <h2 class="h2">題目</h2>
+        <div class="row-inline">
+          <label class="toggle">
+            <input id="autoAdvance" type="checkbox" checked />
+            <span>自動跳下一句</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="questions" class="questions"></div>
+      <div id="emptyState" class="empty">選擇主題後按「產生題目」。</div>
+    </section>
+
+    <footer class="footer">
+      <div class="footnote">提示：Chrome/Edge 對 Web Speech 支援較完整；iOS/Safari 支援度可能不足。</div>
+    </footer>
+  </div>
+
+  <script>
+    const DEFAULT_LANG = "en-US";
+    const TOPICS = [
+      { id: "travel", name: "Travel (旅行)" },
+      { id: "restaurant", name: "Restaurant (餐廳點餐)" },
+      { id: "shopping", name: "Shopping (購物)" },
+      { id: "daily", name: "Daily life (日常生活)" },
+      { id: "school", name: "School (學校)" },
+      { id: "work", name: "Work (職場)" },
+      { id: "health", name: "Health (健康/就醫)" },
+      { id: "weather", name: "Weather (天氣)" },
+      { id: "technology", name: "Technology (科技)" },
+      { id: "emergency", name: "Emergency (緊急狀況)" },
+    ];
+    const $ = (id) => document.getElementById(id);
+
+    const state = {
+      lang: DEFAULT_LANG,
+      questions: [],
+      activeIndex: -1,
+      recognizing: false,
+      recognition: null,
+      lastTranscript: "",
+    };
+
+    function setPill(el, ok, text) {
+      el.classList.toggle("ok", !!ok);
+      el.classList.toggle("bad", ok === false);
+      el.textContent = text;
+    }
+
+    function normalizeForCompare(s) {
+      return (s || "")
+        .toLowerCase()
+        .replace(/[“”]/g, '"')
+        .replace(/[’]/g, "'")
+        .replace(/[^a-z0-9'\\s-]/g, " ")
+        .replace(/\\s+/g, " ")
+        .trim();
+    }
+    function tokenizeWords(s) {
+      const n = normalizeForCompare(s);
+      if (!n) return [];
+      return n.split(" ").filter(Boolean);
+    }
+
+    function alignWords(expectedWords, spokenWords) {
+      const m = expectedWords.length;
+      const n = spokenWords.length;
+      const dp = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+      const back = Array.from({ length: m + 1 }, () => Array(n + 1).fill(null));
+
+      for (let i = 1; i <= m; i++) { dp[i][0] = i; back[i][0] = "del"; }
+      for (let j = 1; j <= n; j++) { dp[0][j] = j; back[0][j] = "ins"; }
+
+      for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+          const e = expectedWords[i - 1];
+          const s = spokenWords[j - 1];
+          const costSub = e === s ? 0 : 1;
+
+          const del = dp[i - 1][j] + 1;
+          const ins = dp[i][j - 1] + 1;
+          const sub = dp[i - 1][j - 1] + costSub;
+
+          let best = sub;
+          let op = costSub === 0 ? "match" : "sub";
+          if (del < best) { best = del; op = "del"; }
+          if (ins < best) { best = ins; op = "ins"; }
+          dp[i][j] = best;
+          back[i][j] = op;
+        }
+      }
+
+      const aligned = [];
+      let i = m, j = n;
+      while (i > 0 || j > 0) {
+        const op = back[i][j];
+        if (op === "match" || op === "sub") {
+          aligned.push({ op, expected: expectedWords[i - 1] ?? "", spoken: spokenWords[j - 1] ?? "" });
+          i--; j--;
+        } else if (op === "del") {
+          aligned.push({ op: "del", expected: expectedWords[i - 1] ?? "", spoken: "" });
+          i--;
+        } else {
+          aligned.push({ op: "ins", expected: "", spoken: spokenWords[j - 1] ?? "" });
+          j--;
+        }
+      }
+      aligned.reverse();
+      return aligned;
+    }
+
+    function buildWordSpans(expectedSentence, transcript) {
+      const expected = tokenizeWords(expectedSentence);
+      const spoken = tokenizeWords(transcript);
+      const aligned = alignWords(expected, spoken);
+
+      const spans = [];
+      for (const a of aligned) {
+        if (a.op === "match") spans.push({ text: a.expected, status: "ok" });
+        else if (a.op === "sub") spans.push({ text: a.expected, status: "bad" });
+        else if (a.op === "del") spans.push({ text: a.expected, status: "miss" });
+        else if (a.op === "ins") spans.push({ text: a.spoken, status: "extra" });
+      }
+      return spans;
+    }
+
+    function scoreFromSpans(spans) {
+      const expectedCount = spans.filter((s) => s.status !== "extra").length;
+      const okCount = spans.filter((s) => s.status === "ok").length;
+      const missCount = spans.filter((s) => s.status === "miss").length;
+      const badCount = spans.filter((s) => s.status === "bad").length;
+      const extraCount = spans.filter((s) => s.status === "extra").length;
+      const pct = expectedCount ? Math.round((okCount / expectedCount) * 100) : 0;
+      return { pct, okCount, expectedCount, missCount, badCount, extraCount };
+    }
+
+    function escapeHtml(s) {
+      return (s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    function speak(text) {
+      if (!("speechSynthesis" in window)) return alert("此瀏覽器不支援 TTS (speechSynthesis)。");
+      stopAll();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = state.lang;
+      utter.rate = 0.95;
+      window.speechSynthesis.speak(utter);
+    }
+
+    function stopAll() {
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      stopRecognition();
+    }
+
+    function ensureRecognition() {
+      if (state.recognition) return state.recognition;
+      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Rec) return null;
+
+      const r = new Rec();
+      r.lang = state.lang;
+      r.interimResults = true;
+      r.continuous = false;
+      r.maxAlternatives = 1;
+
+      r.onstart = () => { state.recognizing = true; render(); };
+      r.onend = () => { state.recognizing = false; render(); };
+      r.onerror = () => { state.recognizing = false; render(); };
+      r.onresult = (event) => {
+        let transcript = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+        state.lastTranscript = transcript.trim();
+        render();
+      };
+
+      state.recognition = r;
+      return r;
+    }
+
+    function startRecognition() {
+      const r = ensureRecognition();
+      if (!r) return alert("此瀏覽器不支援 ASR (SpeechRecognition)。請用 Chrome/Edge。");
+      stopAll();
+      state.lastTranscript = "";
+      try { r.start(); } catch {}
+    }
+
+    function stopRecognition() {
+      const r = state.recognition;
+      if (!r) return;
+      try { r.stop(); } catch {}
+    }
+
+    async function fetchQuestions(topicId) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("api", "questions");
+      url.searchParams.set("topic", topicId);
+      url.searchParams.set("lang", state.lang);
+      url.searchParams.set("count", "5");
+
+      const res = await fetch(url.toString(), { method: "GET" });
+      if (!res.ok) throw new Error("出題失敗：" + res.status);
+      const data = await res.json();
+      return data.items || [];
+    }
+
+    function setActive(index) {
+      state.activeIndex = index;
+      state.lastTranscript = "";
+      render();
+    }
+
+    function render() {
+      $("emptyState").style.display = state.questions.length ? "none" : "block";
+      const root = $("questions");
+      root.innerHTML = "";
+
+      state.questions.forEach((q, idx) => {
+        const card = document.createElement("div");
+        card.className = "card" + (idx === state.activeIndex ? " active" : "");
+
+        const head = document.createElement("div");
+        head.className = "cardHead";
+
+        const left = document.createElement("div");
+        left.className = "cardTitle";
+        left.innerHTML = '<div class="level">Level ' + (q.level ?? (idx + 1)) + '</div>' +
+                         '<div class="sentence">' + escapeHtml(q.sentence || "") + '</div>';
+
+        const right = document.createElement("div");
+        right.className = "cardActions";
+
+        const btnListen = document.createElement("button");
+        btnListen.className = "btn";
+        btnListen.textContent = "聽示範";
+        btnListen.onclick = () => { setActive(idx); speak(q.sentence); };
+
+        const btnRead = document.createElement("button");
+        btnRead.className = "btn primary";
+        btnRead.textContent = (state.recognizing && idx === state.activeIndex) ? "辨識中…" : "跟讀";
+        btnRead.disabled = (state.recognizing && idx === state.activeIndex);
+        btnRead.onclick = () => { setActive(idx); startRecognition(); };
+
+        right.appendChild(btnListen);
+        right.appendChild(btnRead);
+
+        head.appendChild(left);
+        head.appendChild(right);
+        card.appendChild(head);
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = (TOPICS.find(t => t.id === q.topic)?.name || q.topic || "");
+        card.appendChild(meta);
+
+        const result = document.createElement("div");
+        result.className = "result";
+
+        const showTranscript = (idx === state.activeIndex && state.lastTranscript);
+        if (showTranscript) {
+          const transcriptLine = document.createElement("div");
+          transcriptLine.className = "transcript";
+          transcriptLine.innerHTML = '<span class="k">ASR</span> ' + escapeHtml(state.lastTranscript);
+          result.appendChild(transcriptLine);
+
+          const spans = buildWordSpans(q.sentence, state.lastTranscript);
+          const score = scoreFromSpans(spans);
+
+          const words = document.createElement("div");
+          words.className = "words";
+          spans.forEach(w => {
+            const sp = document.createElement("span");
+            sp.className = "w " + w.status;
+            sp.textContent = w.text;
+            words.appendChild(sp);
+          });
+          result.appendChild(words);
+
+          const summary = document.createElement("div");
+          summary.className = "summary";
+          summary.textContent = "正確率 " + score.pct + "%（對 " + score.okCount + "/" + score.expectedCount +
+                                "，錯 " + score.badCount + "，漏 " + score.missCount + "，多 " + score.extraCount + "）";
+          result.appendChild(summary);
+
+          if (!state.recognizing && $("autoAdvance").checked) {
+            const next = idx + 1;
+            if (next < state.questions.length) setTimeout(() => { if (state.activeIndex === idx) setActive(next); }, 250);
+          }
+        } else {
+          const tip = document.createElement("div");
+          tip.className = "tip";
+          tip.textContent = (idx === state.activeIndex && state.recognizing) ? "請開始朗讀…" : "先聽示範，再按「跟讀」開始辨識。";
+          result.appendChild(tip);
+        }
+
+        card.appendChild(result);
+        root.appendChild(card);
+      });
+    }
+
+    function initTopics() {
+      const sel = $("topicSelect");
+      sel.innerHTML = "";
+      TOPICS.forEach(t => {
+        const opt = document.createElement("option");
+        opt.value = t.id;
+        opt.textContent = t.name;
+        sel.appendChild(opt);
+      });
+    }
+
+    function initCaps() {
+      setPill($("capTts"), ("speechSynthesis" in window), ("speechSynthesis" in window ? "TTS：可用" : "TTS：不可用"));
+      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      setPill($("capAsr"), !!Rec, (Rec ? "ASR：可用" : "ASR：不可用（建議 Chrome/Edge）"));
+    }
+
+    function wireUi() {
+      $("btnStopAll").onclick = () => stopAll();
+      $("btnGenerate").onclick = async () => {
+        $("btnGenerate").disabled = true;
+        try {
+          stopAll();
+          state.activeIndex = -1;
+          state.lastTranscript = "";
+          render();
+
+          const topic = $("topicSelect").value;
+          const items = await fetchQuestions(topic);
+          state.questions = items.map((it, i) => ({ topic, level: it.level ?? (i + 1), sentence: it.sentence }));
+          state.activeIndex = state.questions.length ? 0 : -1;
+          render();
+        } catch (e) {
+          alert(String(e && e.message ? e.message : e));
+        } finally {
+          $("btnGenerate").disabled = false;
+        }
+      };
+    }
+
+    initTopics();
+    initCaps();
+    wireUi();
+    render();
+  </script>
+</body>
+</html>`;
+
+  return HtmlService.createHtmlOutput(html)
+    .setTitle("English Shadowing (Gemini + Web Speech)")
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function apiQuestions_(e) {
+  try {
+    var topic = (e.parameter.topic || "daily").toString();
+    var lang = (e.parameter.lang || "en-US").toString();
+    var count = Math.max(1, Math.min(10, parseInt(e.parameter.count || "5", 10) || 5));
+
+    var items = generateQuestionsViaGemini_(topic, lang, count);
+    var out = ContentService.createTextOutput(JSON.stringify({ ok: true, topic: topic, lang: lang, items: items }));
+    return out.setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    var outErr = ContentService.createTextOutput(JSON.stringify({
+      ok: false,
+      error: String(err && err.message ? err.message : err)
+    }));
+    return outErr.setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function generateQuestionsViaGemini_(topic, lang, count) {
+  var apiKey = PropertiesService.getScriptProperties().getProperty("GEMINI_API_KEY");
+  if (!apiKey) throw new Error("Missing GEMINI_API_KEY in Script Properties.");
+
+  var topicMap = {
+    travel: "Travel: airports, directions, hotels, tickets",
+    restaurant: "Restaurant: ordering, preferences, allergies, paying",
+    shopping: "Shopping: sizes, colors, prices, returns",
+    daily: "Daily life: routines, small talk, errands",
+    school: "School: classroom, homework, schedules, asking for help",
+    work: "Work: meetings, emails, deadlines, collaboration",
+    health: "Health: symptoms, appointments, pharmacy, advice",
+    weather: "Weather: forecasts, temperature, clothing suggestions",
+    technology: "Technology: devices, troubleshooting, apps, accounts",
+    emergency: "Emergency: safety, reporting issues, seeking help"
+  };
+  var topicDesc = topicMap[topic] || topicMap.daily;
+
+  var endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" + encodeURIComponent(apiKey);
+
+  var prompt = [
+    "You are generating practice sentences for English shadowing and pronunciation.",
+    "Topic: " + topicDesc,
+    "Language: English (target accent " + lang + ").",
+    "",
+    "Generate exactly " + count + " practical English sentences for a learner.",
+    "They must be from easy to hard (Level 1 easiest to Level " + count + " hardest).",
+    "Constraints:",
+    "- Each item must be ONE sentence, natural and useful.",
+    "- Do not include abbreviations that are hard to pronounce.",
+    "- Avoid proper nouns, slang, and sensitive content.",
+    "- Keep Level 1 short (about 5-8 words), Level " + count + " can be longer (up to ~16-22 words).",
+    "",
+    "Return ONLY valid JSON with this exact schema (no markdown, no extra text):",
+    "{\"items\":[{\"level\":1,\"sentence\":\"...\"}, ... ]}"
+  ].join("\n");
+
+  var payload = {
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.9, topP: 0.95, maxOutputTokens: 512 }
+  };
+
+  var resp = UrlFetchApp.fetch(endpoint, {
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+
+  if (resp.getResponseCode() < 200 || resp.getResponseCode() >= 300) {
+    throw new Error("Gemini API error: HTTP " + resp.getResponseCode() + " " + resp.getContentText());
+  }
+
+  var json = JSON.parse(resp.getContentText());
+  var text = extractGeminiText_(json);
+  if (!text) throw new Error("Gemini returned empty content.");
+
+  text = text.trim()
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+
+  var parsed;
+  try { parsed = JSON.parse(text); }
+  catch (e) { throw new Error("Gemini did not return valid JSON. Raw: " + text); }
+
+  var items = (parsed && parsed.items) ? parsed.items : [];
+  if (!Array.isArray(items) || items.length !== count) {
+    throw new Error("Unexpected JSON schema from Gemini. Raw: " + text);
+  }
+
+  return items.map(function(it, idx) {
+    return { level: it.level || (idx + 1), sentence: String(it.sentence || "").trim() };
+  });
+}
+
+function extractGeminiText_(resp) {
+  try {
+    var c = resp.candidates && resp.candidates[0];
+    var parts = c && c.content && c.content.parts;
+    if (!parts || !parts.length) return "";
+    return parts.map(function(p){ return p.text || ""; }).join("");
+  } catch (e) {
+    return "";
+  }
+}
